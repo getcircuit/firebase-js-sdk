@@ -640,4 +640,86 @@ describe('data() and the cache size estimate', () => {
     expect(estimateByteSize(value)).to.equal('own'.length + 'kept'.length * 2);
     expectReleaseResults(value);
   });
+
+  it('keep map fields keyed like array indexes in the release order', () => {
+    const value = wrap({ b: 1, 10: 2, '01': 3, 2: 4, '-1': 5, a: 6 });
+    expect(Object.keys(writer.convertValue(value) as object)).to.deep.equal([
+      '2',
+      '10',
+      'b',
+      '01',
+      '-1',
+      'a'
+    ]);
+    expectReleaseResults(value);
+    expectReleaseResults(wrap({ 0: 'first', 1: { 0: true, 1: null } }));
+  });
+
+  it('read map fields keyed like array indexes in the release order', () => {
+    const reads: string[] = [];
+    const fields: Record<string, ProtoValue> = {};
+    for (const key of ['b', '10', '01', '2', '-1', 'a']) {
+      Object.defineProperty(fields, key, {
+        enumerable: true,
+        get: () => {
+          reads.push(key);
+          return wrap(key);
+        }
+      });
+    }
+    const value: ProtoValue = { mapValue: { fields } };
+    writer.convertValue(value);
+    expect(reads).to.deep.equal(['2', '10', 'b', '01', '-1', 'a']);
+    reads.length = 0;
+    estimateByteSize(value);
+    expect(reads).to.deep.equal(['2', '10', 'b', '01', '-1', 'a']);
+    expectReleaseResults(value);
+  });
+
+  it('skip map fields that are not enumerable or are symbols', () => {
+    const fields: Record<string | symbol, ProtoValue> = { shown: wrap('kept') };
+    Object.defineProperty(fields, 'hidden', {
+      value: wrap('skipped'),
+      enumerable: false
+    });
+    fields[Symbol('symbol')] = wrap('skipped');
+    const value: ProtoValue = {
+      mapValue: { fields: fields as Record<string, ProtoValue> }
+    };
+    expect(writer.convertValue(value)).to.deep.equal({ shown: 'kept' });
+    expectReleaseResults(value);
+  });
+
+  it('give the release results on maps without fields', () => {
+    expectReleaseResults({ mapValue: {} });
+    expectReleaseResults({ mapValue: { fields: undefined } });
+    expectReleaseResults({
+      mapValue: { fields: null as unknown as Record<string, ProtoValue> }
+    });
+    expectReleaseResults({ mapValue: { fields: {} } });
+  });
+
+  it("read map fields without walking the fields object's prototype chain", () => {
+    // A for...in loop also enumerates inherited keys, so it walks the
+    // prototype chain; reading own keys does not. The proxy counts the walk.
+    let prototypeReads = 0;
+    const fields = new Proxy(
+      { a: wrap(1), b: wrap({ c: 'nested' }) },
+      {
+        getPrototypeOf(target) {
+          prototypeReads++;
+          return Reflect.getPrototypeOf(target);
+        }
+      }
+    );
+    const value: ProtoValue = { mapValue: { fields } };
+    expect(writer.convertValue(value)).to.deep.equal({
+      a: 1,
+      b: { c: 'nested' }
+    });
+    expect(estimateByteSize(value)).to.equal(
+      estimateByteSize(wrap({ a: 1, b: { c: 'nested' } }))
+    );
+    expect(prototypeReads).to.equal(0);
+  });
 });

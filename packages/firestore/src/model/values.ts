@@ -668,14 +668,16 @@ export function estimateByteSize(value: Value): number {
 
 function estimateMapByteSize(mapValue: MapValue): number {
   // Spoke patch (type-order): no upstream issue yet; draft in spoke-patch/upstream/issues/type-order.md.
-  // Keep this a plain loop: it runs for every field of every map the cache
-  // sizes, and the shared forEach helper adds a callback per field.
-  const fields = mapValue.fields;
+  // Keep this a plain loop over Object.keys: it runs for every field of every
+  // map the cache sizes. In the V8 builds tested, a for...in here stays on
+  // its slow generic path once one map with index-like keys ("0", "1") or
+  // many keys has passed through it, for every later map.
+  const fields = mapValue.fields ?? {};
+  const keys = Object.keys(fields);
   let size = 0;
-  for (const key in fields) {
-    if (Object.prototype.hasOwnProperty.call(fields, key)) {
-      size += key.length + estimateByteSize(fields[key]);
-    }
+  for (let i = 0; i < keys.length; i++) {
+    const key = keys[i];
+    size += key.length + estimateByteSize(fields[key]);
   }
   return size;
 }

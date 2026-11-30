@@ -3,7 +3,8 @@
 # copy of a document's fields where it kept one per cache entry and per view,
 # build each reference's path string once instead of on every read, keep
 # the split array when parsing a lone path string instead of copying it twice,
-# and classify each value by its key when converting or sizing documents.
+# and classify each value by its key and walk each map's own keys when
+# converting or sizing documents.
 #
 # Why: on every server update (remote event), local write, ack or bundle load, the
 # client revisits every listener's view and some per-listener state. A page holding
@@ -119,14 +120,22 @@
 #    Proxy hiding a key, is not seen. A primitive throws upstream's TypeError,
 #    after for...in has walked it (a long malformed string's characters
 #    included). The two per-field map walks behind data() and the size
-#    estimate loop over the fields directly instead of calling a helper's
-#    callback per field, and still skip inherited fields.
+#    estimate loop over Object.keys(fields) directly instead of calling a
+#    helper's callback per field. On the stable maps the SDK builds they visit
+#    the same own enumerable string keys in the same order as upstream and
+#    skip inherited fields; a map whose getters or proxy traps change it while
+#    it is read can behave differently. They do not use for...in: in the V8
+#    builds tested (Chrome 158, Node 24), once one map with index-like keys
+#    ("0", "1"), a field named like a number or a very large map passes
+#    through an optimized for...in loop, that loop stays on its slow generic
+#    path for every later map.
 #
 # Behavior: changes 1-6 and 8-11 return the same results, emit the same limbo changes in
 # the same order and throw the same errors as upstream, except change 10 for a
 # lone component with no empty segment past the engine's argument limit, and
-# the hidden or non-enumerable members change 11 names, which no SDK path
-# builds. Checked on the branch:
+# the hidden or non-enumerable members change 11 names, and maps whose getters
+# or proxy traps change them or throw while change 11 walks them, which no SDK
+# path builds. Checked on the branch:
 # - Firestore's unit and spec suites, in memory and with mock IndexedDB
 #   persistence including multi-tab specs, give the same results as the release
 #   tag: any test that fails also fails there.
@@ -159,7 +168,9 @@
 #   random order, errors included. It compares data() under each server
 #   timestamp behavior, and the size estimate, with copies of the release's
 #   conversion and sizing on the same values, a document of every kind and 300
-#   random documents.
+#   random documents. It also checks maps keyed like array indexes, hidden and
+#   symbol fields and maps without fields against the release, and that the
+#   map walks never read the fields object's prototype, which for...in does.
 #
 # Measured with the same changes (emulator: a second client holding documents
 # live, CPU per update):
@@ -190,7 +201,8 @@
 #   query(collectionGroup(db, 'messages'), where(documentId(), 'in', refs)) with
 #   30 references takes 16.7-20.0 us (median 17.2), and 10.9-13.2 us (median
 #   11.2) with the split array kept.
-# - Change 11, Node 24.18, built node bundle: 2,000 documents of 30 nested
+# - Change 11, Node 24.18, built node bundle, with for...in map walks in
+#   place of today's Object.keys walks: 2,000 documents of 30 nested
 #   maps each loaded from a bundle, identical data() output, medians of 12
 #   alternating runs: data() 36.2 -> 16.6 us per document, the LRU cache's
 #   size estimate 27.7 -> 8.2 us. With the typeOrder change alone, 21.2 and
@@ -199,6 +211,18 @@
 #   one shape, did not: a cached query over 12,000 documents took 3-5% longer
 #   ordered by an integer field and 0-4% longer by a string field (two runs,
 #   medians of 6).
+#   Chrome 158, built browser bundle, documents loaded from a bundle, one build
+#   per page in rotated order, identical output checksums, median warm data()
+#   per document, release code -> change 11: generated documents 6.15 -> 5.00 us; the same with a
+#   few maps keyed "0", "1" (0.01% of maps) 6.57 -> 5.47 us; 19,924 documents
+#   from a production web app 5.72 -> 4.65 us. The new typeOrder with the
+#   release's forEach walks gave 5.38, 5.90 and 4.91 us. Walking with for...in
+#   instead of Object.keys was faster on clean data (4.65 us) but 6.30 us on that
+#   production set, which holds 4 index-keyed maps out of 225,022, and 8.03 us
+#   with the 0.01% index-keyed maps. The cache size estimate, as the extra load
+#   time per document with the memory LRU collector over the eager one (median
+#   of 6 pages, same order of builds): release 4.7 -> 3.0 us with Object.keys
+#   walks, 4.8 -> 3.3 us with the index-keyed maps; for...in walks 3.3 and 4.6 us.
 #
 # Files: the main build's bundles that change (the common-* chunks and
 # intermediate/), and the type rollups that change
