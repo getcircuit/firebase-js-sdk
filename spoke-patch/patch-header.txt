@@ -219,9 +219,9 @@
 #   release's forEach walks gave 5.38, 5.90 and 4.91 us. Walking with for...in
 #   instead of Object.keys was faster on clean data (4.65 us) but 6.30 us on that
 #   production set, which holds 4 index-keyed maps out of 225,022, and 8.03 us
-#   with the 0.01% index-keyed maps. The cache size estimate, as the extra load
-#   time per document with the memory LRU collector over the eager one (median
-#   of 6 pages, same order of builds): release 4.7 -> 3.0 us with Object.keys
+#   with the 0.01% index-keyed maps. Extra bundle load time per document with
+#   the memory LRU collector over the memory eager one, which mostly sizes each
+#   document but also covers the LRU bookkeeping (median of 6 pages per build): release 4.7 -> 3.0 us with Object.keys
 #   walks, 4.8 -> 3.3 us with the index-keyed maps; for...in walks 3.3 and 4.6 us.
 #
 # Files: the main build's bundles that change (the common-* chunks and
