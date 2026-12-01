@@ -109,13 +109,16 @@ export abstract class AbstractUserDataWriter {
     serverTimestampBehavior: ServerTimestampBehavior = 'none'
   ): DocumentData {
     // Spoke patch (type-order): no upstream issue yet; draft in spoke-patch/upstream/issues/type-order.md.
-    // Keep this a plain loop: it runs for every field of every map data() and
-    // get() convert, and the shared forEach helper adds a callback per field.
+    // Keep this a plain loop over Object.keys: it runs for every field of every
+    // map data() and get() convert. In the V8 builds tested, a for...in here
+    // stays on its slow generic path once one map with index-like keys ("0",
+    // "1") or many keys has passed through it, for every later map.
     const result: DocumentData = {};
-    for (const key in fields) {
-      if (Object.prototype.hasOwnProperty.call(fields, key)) {
-        result[key] = this.convertValue(fields[key], serverTimestampBehavior);
-      }
+    const map = fields ?? {};
+    const keys = Object.keys(map);
+    for (let i = 0; i < keys.length; i++) {
+      const key = keys[i];
+      result[key] = this.convertValue(map[key], serverTimestampBehavior);
     }
     return result;
   }
