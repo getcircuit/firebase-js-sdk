@@ -19,7 +19,7 @@ concurrency:
 jobs:
   patch:
     name: Test and build the patch
-    runs-on: ubuntu-latest
+    runs-on: github-public-repo-runner-linux
     timeout-minutes: 60
     permissions:
       contents: write
