@@ -19,7 +19,6 @@ concurrency:
 jobs:
   patch:
     name: Test and build the patch
-    # A GitHub-hosted runner the organization keeps for its public repositories.
     runs-on: github-public-repo-runner-linux
     timeout-minutes: 60
     permissions:
